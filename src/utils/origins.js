@@ -15,7 +15,9 @@ export function isAllowedOrigin(origin, req) {
   if (!parsed) return false;
   const configured = (process.env.FRONTEND_ORIGIN || '').split(',').map(value => parseOrigin(value.trim())?.origin);
   const production = process.env.NODE_ENV === 'production';
-  const knownProductionFrontendOrigins = ['https://fixmybuddy.vercel.app'];
+  const knownProductionFrontendOrigins = [
+    'https://fixmybuddy-three.vercel.app',
+  ];
   if (configured.includes(parsed.origin) || (production && knownProductionFrontendOrigins.includes(parsed.origin))) return true;
   // Browser Host identifies the actual request destination. Forwarded host/proto
   // headers may be supplied by clients and must not expand the origin allowlist.
