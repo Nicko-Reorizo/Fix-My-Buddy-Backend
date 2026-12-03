@@ -1,6 +1,10 @@
 import process from 'node:process';
-import { query } from '../db/pool.js';
+import { findMechanicProfile } from '../db/mechanicRepository.js';
+import { findActiveSession, insertSession, revokeSession } from '../db/sessionRepository.js';
 import { generateOpaqueToken, hashToken } from '../utils/crypto.js';
+import { formatUser } from '../utils/userFormatter.js';
+
+export { formatUser };
 
 export const SESSION_COOKIE_NAME = 'fmb_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -22,47 +26,19 @@ export function parseCookies(cookieHeader = '') {
   return cookies;
 }
 
-export function formatUser(row) {
-  if (!row) return null;
-  const hasContact = Boolean(
-    row.emergency_contact_name &&
-      row.emergency_contact_phone &&
-      row.emergency_contact_relationship,
-  );
-  return {
-    id: String(row.id),
-    role: row.role || 'customer',
-    name: row.name,
-    email: row.email,
-    phone: row.phone || '',
-    phoneVerified: Boolean(row.phone_verified),
-    emergencyContact: hasContact
-      ? {
-          name: row.emergency_contact_name,
-          phone: row.emergency_contact_phone,
-          relationship: row.emergency_contact_relationship,
-        }
-      : null,
-  };
-}
-
-export async function createSession(res, req, user, runQuery = query) {
+export async function createSession(res, req, user, runQuery) {
   const rawToken = generateOpaqueToken(32);
   const tokenHash = hashToken(rawToken);
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
 
-  await runQuery(
-    `INSERT INTO auth_sessions (user_id, token_hash, role, ip_address, user_agent, expires_at)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
-    [
-      user.id,
-      tokenHash,
-      user.role || 'customer',
-      req.ip || req.socket?.remoteAddress || null,
-      req.headers['user-agent'] || null,
-      expiresAt.toISOString(),
-    ],
-  );
+  await insertSession({
+    userId: user.id,
+    tokenHash,
+    role: user.role || 'customer',
+    ipAddress: req.ip || req.socket?.remoteAddress || null,
+    userAgent: req.headers['user-agent'] || null,
+    expiresAt: expiresAt.toISOString(),
+  }, runQuery);
 
   const isProd = process.env.NODE_ENV === 'production';
   const cookieParts = [
@@ -83,10 +59,7 @@ export async function clearSession(req, res) {
   const rawToken = cookies[SESSION_COOKIE_NAME];
   if (rawToken) {
     const tokenHash = hashToken(rawToken);
-    await query(
-      `UPDATE auth_sessions SET revoked_at = NOW() WHERE token_hash = $1 AND revoked_at IS NULL`,
-      [tokenHash],
-    ).catch(() => {});
+    await revokeSession(tokenHash).catch(() => {});
   }
   const isProd = process.env.NODE_ENV === 'production';
   const cookieParts = [
@@ -103,7 +76,7 @@ export async function clearSession(req, res) {
 /**
  * Attaches `req.user` and `req.mechanicProfile` if a valid session cookie is present.
  */
-export function createSessionMiddleware({ runQuery = query } = {}) {
+export function createSessionMiddleware({ runQuery } = {}) {
   return async function attachSession(req, res, next) {
     req.user = null;
     req.mechanicProfile = null;
@@ -113,24 +86,12 @@ export function createSessionMiddleware({ runQuery = query } = {}) {
 
     try {
       const tokenHash = hashToken(rawToken);
-      const result = await runQuery(
-        `SELECT u.*, s.id AS session_id
-         FROM auth_sessions s
-         JOIN users u ON u.id = s.user_id
-         WHERE s.token_hash = $1
-           AND s.revoked_at IS NULL
-           AND s.expires_at > NOW()
-         LIMIT 1`,
-        [tokenHash],
-      );
+      const result = await findActiveSession(tokenHash, runQuery);
       if (result.rows.length > 0) {
         const row = result.rows[0];
         req.user = formatUser(row);
         if (req.user.role === 'mechanic' || req.user.role === 'admin') {
-          const mechRes = await runQuery(
-            `SELECT * FROM mechanic_profiles WHERE user_id = $1 LIMIT 1`,
-            [row.id],
-          );
+          const mechRes = await findMechanicProfile(row.id, runQuery);
           req.mechanicProfile = mechRes.rows[0] || null;
         }
       }

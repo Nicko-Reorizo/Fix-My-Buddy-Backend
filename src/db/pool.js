@@ -64,6 +64,10 @@ export async function query(text, params = []) {
   return db.query(text, params);
 }
 
+export async function checkDatabaseConnection() {
+  await query('SELECT 1');
+}
+
 export async function withTransaction(callback) {
   const db = await getPool();
   const client = await db.connect();
