@@ -16,6 +16,7 @@ export function isAllowedOrigin(origin, req) {
   const configured = (process.env.FRONTEND_ORIGIN || '').split(',').map(value => parseOrigin(value.trim())?.origin);
   const production = process.env.NODE_ENV === 'production';
   const knownProductionFrontendOrigins = [
+    'https://fixmybuddy.vercel.app',
     'https://fixmybuddy-three.vercel.app',
   ];
   if (configured.includes(parsed.origin) || (production && knownProductionFrontendOrigins.includes(parsed.origin))) return true;

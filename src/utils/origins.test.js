@@ -63,10 +63,12 @@ test('production HTTP signup uses the shared origin policy for both workspaces',
     method: 'POST', headers: { origin, 'content-type': 'application/json', ...extraHeaders }, body: '{}',
   });
   for (const path of ['/api/auth/signup', '/api/mechanics/auth/signup']) {
-    const own = await post(path, `https://${host}`);
-    assert.equal(own.status, 400); // Reaches form validation, with no database needed.
-    assert.equal(own.headers.get('access-control-allow-origin'), `https://${host}`);
-    assert.match(own.headers.get('vary'), /Origin/);
+    for (const origin of [`https://${host}`, 'https://fixmybuddy.vercel.app', 'https://fixmybuddy-three.vercel.app']) {
+      const allowed = await post(path, origin);
+      assert.equal(allowed.status, 400); // Reaches form validation, with no database needed.
+      assert.equal(allowed.headers.get('access-control-allow-origin'), origin);
+      assert.match(allowed.headers.get('vary'), /Origin/);
+    }
     const unrelated = await post(path, 'https://attacker.example', { 'x-forwarded-host': 'attacker.example' });
     assert.equal(unrelated.status, 403);
     assert.equal(unrelated.headers.get('access-control-allow-origin'), null);
